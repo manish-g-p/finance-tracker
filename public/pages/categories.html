@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Categories — FinTrack</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="top-bar">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <button class="menu-toggle" id="menu-toggle" aria-label="Toggle menu">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <h2>Categories</h2>
+      </div>
+      <button class="btn btn-primary" id="add-btn">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        New Category
+      </button>
+    </header>
+    <main class="page-content">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;" id="cats-layout">
+        <div>
+          <h3 style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:0.5px;text-transform:uppercase;">Income</h3>
+          <div id="income-list"><div class="loading-overlay"><span class="spinner"></span></div></div>
+        </div>
+        <div>
+          <h3 style="font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--red);margin-bottom:12px;letter-spacing:0.5px;text-transform:uppercase;">Expense</h3>
+          <div id="expense-list"><div class="loading-overlay"><span class="spinner"></span></div></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Category Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 class="modal-title" id="modal-title">New Category</h3>
+      <button class="modal-close" id="modal-close">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="cat-form">
+      <input type="hidden" id="edit-id">
+      <div class="form-group">
+        <label class="form-label">Name</label>
+        <input type="text" class="form-control" id="f-name" placeholder="e.g. Groceries" required>
+      </div>
+      <div class="form-group" id="type-group">
+        <label class="form-label">Type</label>
+        <select class="form-control" id="f-type">
+          <option value="expense">Expense</option>
+          <option value="income">Income</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Color</label>
+          <input type="color" class="form-control" id="f-color" value="#6366f1" style="height:42px;padding:4px 8px;cursor:pointer;">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Icon name <span style="color:var(--text3)">(optional)</span></label>
+          <input type="text" class="form-control" id="f-icon" placeholder="e.g. coffee">
+        </div>
+      </div>
+      <div id="form-error" style="color:var(--red);font-size:13px;margin-bottom:12px;display:none;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="cancel-btn">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+<script type="module">
+import { api, requireAuth, initSidebar, toast } from '/js/api.js';
+requireAuth();
+initSidebar('categories');
+
+let editingId = null;
+
+function renderCategoryCard(c) {
+  return `
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div style="width:10px;height:10px;border-radius:50%;background:${c.color};flex-shrink:0;"></div>
+        <span style="font-size:14px;font-weight:500;">${c.name}</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-icon" onclick="editCat(${c.id},'${c.name}','${c.type}','${c.color}','${c.icon || ''}')">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        </button>
+        <button class="btn-icon" onclick="deleteCat(${c.id},'${c.name}')" style="color:var(--red)">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+        </button>
+      </div>
+    </div>`;
+}
+
+async function loadCategories() {
+  try {
+    const cats = await api.get('/categories');
+    const income  = cats.filter(c => c.type === 'income');
+    const expense = cats.filter(c => c.type === 'expense');
+    const empty = `<div class="empty-state"><p>None yet.</p></div>`;
+    document.getElementById('income-list').innerHTML  = income.length  ? income.map(renderCategoryCard).join('')  : empty;
+    document.getElementById('expense-list').innerHTML = expense.length ? expense.map(renderCategoryCard).join('') : empty;
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function openModal(title) {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modal').classList.remove('open');
+  document.getElementById('cat-form').reset();
+  document.getElementById('f-color').value = '#6366f1';
+  document.getElementById('type-group').style.display = 'block';
+  document.getElementById('form-error').style.display = 'none';
+  editingId = null;
+}
+
+window.editCat = (id, name, type, color, icon) => {
+  editingId = id;
+  document.getElementById('f-name').value  = name;
+  document.getElementById('f-type').value  = type;
+  document.getElementById('f-color').value = color;
+  document.getElementById('f-icon').value  = icon;
+  document.getElementById('type-group').style.display = 'none';
+  openModal('Edit Category');
+};
+
+window.deleteCat = async (id, name) => {
+  if (!confirm(`Delete category "${name}"?`)) return;
+  try {
+    await api.delete(`/categories/${id}`);
+    toast('Category deleted.');
+    loadCategories();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+document.getElementById('cat-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('form-error');
+  const saveBtn = document.getElementById('save-btn');
+  errEl.style.display = 'none';
+  saveBtn.disabled = true;
+  saveBtn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const payload = {
+      name:  document.getElementById('f-name').value.trim(),
+      type:  document.getElementById('f-type').value,
+      color: document.getElementById('f-color').value,
+      icon:  document.getElementById('f-icon').value.trim() || 'circle',
+    };
+    if (editingId) {
+      await api.put(`/categories/${editingId}`, payload);
+      toast('Category updated.');
+    } else {
+      await api.post('/categories', payload);
+      toast('Category created.');
+    }
+    closeModal();
+    loadCategories();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = 'block';
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save';
+  }
+});
+
+document.getElementById('add-btn').addEventListener('click', () => openModal('New Category'));
+document.getElementById('modal-close').addEventListener('click', closeModal);
+document.getElementById('cancel-btn').addEventListener('click', closeModal);
+document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+
+loadCategories();
+</script>
+</body>
+</html>

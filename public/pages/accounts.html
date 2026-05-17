@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Accounts — FinTrack</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="top-bar">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <button class="menu-toggle" id="menu-toggle" aria-label="Toggle menu">
+          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        </button>
+        <h2>Accounts</h2>
+      </div>
+      <button class="btn btn-primary" id="add-btn">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        New Account
+      </button>
+    </header>
+    <main class="page-content">
+      <div id="accounts-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;">
+        <div class="loading-overlay"><span class="spinner"></span> Loading...</div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Account Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 class="modal-title" id="modal-title">New Account</h3>
+      <button class="modal-close" id="modal-close">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="account-form">
+      <input type="hidden" id="edit-id">
+      <div class="form-group">
+        <label class="form-label">Account Name</label>
+        <input type="text" class="form-control" id="f-name" placeholder="e.g. Main Bank" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Account Type</label>
+        <select class="form-control" id="f-type">
+          <option value="bank">Bank</option>
+          <option value="cash">Cash</option>
+          <option value="credit">Credit Card</option>
+          <option value="investment">Investment</option>
+        </select>
+      </div>
+      <div class="form-group" id="balance-group">
+        <label class="form-label">Opening Balance</label>
+        <input type="number" class="form-control" id="f-balance" step="0.01" value="0" placeholder="0.00">
+      </div>
+      <div id="form-error" style="color:var(--red);font-size:13px;margin-bottom:12px;display:none;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="btn btn-secondary" id="cancel-btn">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+<script type="module">
+import { api, requireAuth, initSidebar, formatCurrency, getUser, toast } from '/js/api.js';
+requireAuth();
+initSidebar('accounts');
+
+const user = getUser();
+const currency = user?.currency || 'USD';
+let editingId = null;
+
+const accountTypeIcons = {
+  bank: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>`,
+  cash: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><circle cx="12" cy="12" r="3"/></svg>`,
+  credit: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h2M10 15h4"/></svg>`,
+  investment: `<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>`,
+};
+
+async function loadAccounts() {
+  const grid = document.getElementById('accounts-grid');
+  grid.innerHTML = '<div class="loading-overlay"><span class="spinner"></span> Loading...</div>';
+  try {
+    const accounts = await api.get('/accounts');
+    if (accounts.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><svg width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg><p>No accounts yet. Add your first account!</p></div>`;
+      return;
+    }
+    grid.innerHTML = accounts.map(a => `
+      <div class="card" style="position:relative;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;">
+          <div style="color:var(--accent);background:var(--accent-dim);padding:10px;border-radius:10px;">
+            ${accountTypeIcons[a.type] || accountTypeIcons.bank}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-icon" onclick="editAccount(${a.id},'${a.name}','${a.type}')" title="Edit">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            </button>
+            <button class="btn-icon" onclick="deleteAccount(${a.id},'${a.name}')" title="Delete" style="color:var(--red)">
+              <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+            </button>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--text3);text-transform:capitalize;margin-bottom:4px;">${a.type}</div>
+        <div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:700;margin-bottom:12px;">${a.name}</div>
+        <div style="font-family:'Syne',sans-serif;font-size:26px;font-weight:700;color:${a.balance >= 0 ? 'var(--accent)' : 'var(--red)'}">
+          ${formatCurrency(a.balance, currency)}
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openModal(title = 'New Account') {
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modal').classList.remove('open');
+  document.getElementById('account-form').reset();
+  document.getElementById('form-error').style.display = 'none';
+  document.getElementById('balance-group').style.display = 'block';
+  editingId = null;
+}
+
+window.editAccount = (id, name, type) => {
+  editingId = id;
+  document.getElementById('f-name').value = name;
+  document.getElementById('f-type').value = type;
+  document.getElementById('balance-group').style.display = 'none'; // can't change balance directly
+  openModal('Edit Account');
+};
+
+window.deleteAccount = async (id, name) => {
+  if (!confirm(`Delete account "${name}"? All related transactions will also be deleted.`)) return;
+  try {
+    await api.delete(`/accounts/${id}`);
+    toast('Account deleted.');
+    loadAccounts();
+  } catch (err) { toast(err.message, 'error'); }
+};
+
+document.getElementById('account-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = document.getElementById('form-error');
+  const saveBtn = document.getElementById('save-btn');
+  errEl.style.display = 'none';
+  saveBtn.disabled = true;
+  saveBtn.innerHTML = '<span class="spinner"></span>';
+  try {
+    const payload = {
+      name: document.getElementById('f-name').value.trim(),
+      type: document.getElementById('f-type').value,
+      balance: document.getElementById('f-balance').value || 0,
+    };
+    if (editingId) {
+      await api.put(`/accounts/${editingId}`, payload);
+      toast('Account updated.');
+    } else {
+      await api.post('/accounts', payload);
+      toast('Account created.');
+    }
+    closeModal();
+    loadAccounts();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.style.display = 'block';
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save';
+  }
+});
+
+document.getElementById('add-btn').addEventListener('click', () => openModal());
+document.getElementById('modal-close').addEventListener('click', closeModal);
+document.getElementById('cancel-btn').addEventListener('click', closeModal);
+document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+
+loadAccounts();
+</script>
+</body>
+</html>
